@@ -186,6 +186,8 @@
 //	ErrChainExhausted
 //	ErrQuorumNotMet
 //	ErrQuorumDisagreement
+//	ErrPayloadAlreadySigned
+//	ErrPayloadReplayGuardFull
 //	ErrHostRuleViolation
 //	ErrDelegateDepthLimit
 //

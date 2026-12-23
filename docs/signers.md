@@ -17,12 +17,28 @@ they do not carry the same threat model or the same level of evidence.
 | `NewAccountMultiSigner` | Multi-signature classic accounts | Unit-tested and live testnet scenario C proves a 2-of-2 threshold works | Use for multi-party classic accounts |
 | `NewPasskeySigner`      | Passkey / WebAuthn contract authentication | Unit tests and passkey vector checks prove the built-in shape | Use for passkey wallet contracts |
 | `NewLedgerSigner`       | Hardware-backed ed25519 signing via Ledger | Unit tests cover the APDU protocol; **no live transaction proof in this repo** | Use for hardware wallet integration |
+| `NewPayloadReplayGuard` | Process-local refusal of repeated payloads | Unit-tested, concurrency-safe FIFO history; **not shared across processes** | Use only when legitimate re-signing of an identical payload is not needed |
 | `adapters/pkcs11` `NewSigner` | On-premise HSMs, YubiKey PIV, and any PKCS#11 token | Unit tests with fake P11Ctx; tested against SoftHSM2 v2.6.1; **no YubiKey or hardware HSM proof in this repo**; PIN never stored or logged | Use when a cloud KMS is unavailable and the operator owns the token |
 | `adapters/trezor` `NewSigner` | Trezor hardware wallet (Model One/T) | Unit tests with fake transport cover all three device error types; **no real Trezor proof in this repo; record firmware version and on-screen confirmation in your runbook** | Use when the user holds a Trezor device |
 
 ## Short answer
 
 For standard local usage, `NewEd25519Signer` wrapping a `keypair.Full` is the primary entry point. Note that `remote.NewSigner`'s shipped example is intentionally a local reference, not production network security.
+
+## Payload replay guard
+
+`NewPayloadReplayGuard` wraps a signer and refuses a payload already being
+signed or present in its bounded history. The history stores only payload
+digests, is process-local, and retains the most recent successful payloads in
+FIFO order. A record is evicted only after a newer payload signs successfully;
+failed and cancelled signing do not evict prior records. If every capacity slot
+is occupied by an in-flight call and no completed record can be evicted, the
+guard returns `ErrPayloadReplayGuardFull`.
+
+Use the guard to stop an accidental retry or rebuild loop from signing the same
+payload again. Do not use it when the application legitimately re-signs an
+identical payload. Its bounded local history is not a nonce tracker and does
+not replace the host's replay protection.
 
 ## Memory Hygiene & Key Material
 
