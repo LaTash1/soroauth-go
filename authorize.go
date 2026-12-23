@@ -241,6 +241,10 @@ func credentialNodes(entry *xdr.SorobanAuthorizationEntry) ([]credentialNode, er
 // A node that already carries a signature is not overwritten unless the caller
 // passes AllowResign; see that option for why.
 //
+// If ctx is cancelled while Signer.Sign is running, its result is discarded
+// even if the signer ignores cancellation and returns a signature. The caller
+// receives a zero entry and an error; the input entry is never changed.
+//
 // The entry is checked with ValidateEntry before the signer is called, and the
 // signed result is checked again before it is returned, so an entry the host
 // would refuse for its ordering or canonical form (HostRules lists the rules
@@ -410,7 +414,17 @@ func AuthorizeEntry(
 	}
 
 	config.hook.emit(ctx, HookEvent{Phase: HookPhaseSign, CredentialType: credentialTypeName(entry.Credentials.Type), TargetAddress: target, ValidUntilLedger: validUntilLedger})
+	if err := ctx.Err(); err != nil {
+		return xdr.SorobanAuthorizationEntry{}, fmt.Errorf("soroauth: authorize entry: %w", err)
+	}
 	signature, err := signer.Sign(ctx, preimage, payload)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		config.hook.emit(ctx, HookEvent{
+			Phase: HookPhaseSign, CredentialType: credentialTypeName(entry.Credentials.Type),
+			TargetAddress: target, ValidUntilLedger: validUntilLedger, Error: ctxErr,
+		})
+		return xdr.SorobanAuthorizationEntry{}, fmt.Errorf("soroauth: authorize entry: %w", ctxErr)
+	}
 	if err != nil {
 		config.hook.emit(ctx, HookEvent{Phase: HookPhaseSign, CredentialType: credentialTypeName(entry.Credentials.Type), TargetAddress: target, ValidUntilLedger: validUntilLedger, Error: err})
 		if auditErr := emitAuditRecord(ctx, config.auditSink, entry, target, validUntilLedger, networkPassphrase, payload, auditNodeCount(entry), AuditDecisionRefused, err); auditErr != nil {
@@ -441,6 +455,9 @@ func AuthorizeEntry(
 
 	if auditErr := emitAuditRecord(ctx, config.auditSink, entry, target, validUntilLedger, networkPassphrase, payload, auditNodeCount(entry), AuditDecisionSigned, nil); auditErr != nil {
 		return xdr.SorobanAuthorizationEntry{}, fmt.Errorf("soroauth: authorize entry: audit: %w", auditErr)
+	}
+	if err := ctx.Err(); err != nil {
+		return xdr.SorobanAuthorizationEntry{}, fmt.Errorf("soroauth: authorize entry: %w", err)
 	}
 
 	return signed, nil
